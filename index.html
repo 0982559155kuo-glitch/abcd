@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>COCO 17 關節點即時骨架偵測 (MediaPipe)</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: "Microsoft JhengHei", "PingFang TC", sans-serif;
+    }
+    body {
+      background-color: #121212;
+      color: #ffffff;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: 20px;
+    }
+    header {
+      text-align: center;
+      margin-bottom: 15px;
+    }
+    h1 {
+      font-size: 1.5rem;
+      margin-bottom: 8px;
+      color: #4ade80;
+    }
+    /* 新增：API Key 設定區塊樣式 */
+    .api-key-box {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background-color: #1f2937;
+      padding: 12px 16px;
+      border-radius: 10px;
+      border: 1px solid #374151;
+      margin-bottom: 15px;
+      width: 100%;
+      max-width: 800px;
+      flex-wrap: wrap;
+    }
+    .api-key-box label {
+      font-size: 0.9rem;
+      font-weight: bold;
+      color: #e5e7eb;
+      white-space: nowrap;
+    }
+    .api-key-input {
+      flex: 1;
+      min-width: 220px;
+      background-color: #111827;
+      border: 1px solid #4b5563;
+      color: #f9fafb;
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 0.9rem;
+      font-family: monospace;
+    }
+    .api-key-input:focus {
+      outline: none;
+      border-color: #38bdf8;
+    }
+    .btn-small {
+      padding: 8px 14px;
+      font-size: 0.85rem;
+      border-radius: 6px;
+      border: none;
+      cursor: pointer;
+      font-weight: bold;
+      transition: background 0.2s;
+    }
+    .btn-secondary {
+      background-color: #4b5563;
+      color: white;
+    }
+    .btn-secondary:hover {
+      background-color: #6b7280;
+    }
+    .btn-save {
+      background-color: #10b981;
+      color: white;
+    }
+    .btn-save:hover {
+      background-color: #059669;
+    }
+    #apiKeyStatus {
+      font-size: 0.85rem;
+      color: #9ca3af;
+      width: 100%;
+    }
+    .status-bar {
+      display: flex;
+      gap: 15px;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 15px;
+      flex-wrap: wrap;
+    }
+    button#webcamButton {
+      background-color: #2563eb;
+      color: white;
+      border: none;
+      padding: 10px 20px;
+      font-size: 1rem;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: bold;
+      transition: background 0.2s;
+    }
+    button#webcamButton:hover:not(:disabled) {
+      background-color: #1d4ed8;
+    }
+    button#webcamButton:disabled {
+      background-color: #4b5563;
+      cursor: not-allowed;
+    }
+    #statusText {
+      font-size: 0.95rem;
+      color: #fbbf24;
+    }
+    .canvas-container {
+      position: relative;
+      width: 100%;
+      max-width: 800px;
+      aspect-ratio: 4 / 3;
+      background-color: #1e1e1e;
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+      border: 2px solid #333;
+    }
+    video, canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    video {
+      display: none;
+    }
+    .legend {
+      margin-top: 15px;
+      display: flex;
+      gap: 20px;
+      font-size: 0.9rem;
+      background: #1f2937;
+      padding: 10px 20px;
+      border-radius: 8px;
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>人體骨架即時偵測系統（COCO 17 關節點標準）</h1>
+    <p style="font-size: 0.9rem; color: #9ca3af;">使用 Google MediaPipe Tasks Vision 引擎</p>
+  </header>
+
+  <!-- 新增：OpenRouter API Key 輸入欄位 -->
+  <div class="api-key-box">
+    <label for="apiKeyInput">OPENROUTER_API_KEY：</label>
+    <input
+      type="password"
+      id="apiKeyInput"
+      class="api-key-input"
+      placeholder="請貼上 sk-or-v1-..."
+      autocomplete="off"
+    />
+    <button type="button" id="toggleKeyBtn" class="btn-small btn-secondary">顯示</button>
+    <button type="button" id="saveKeyBtn" class="btn-small btn-save">儲存</button>
+    <div id="apiKeyStatus">提示：可直接貼上金鑰（亦支援貼上完整 export 指令，系統會自動清理）。</div>
+  </div>
+
+  <div class="status-bar">
+    <button id="webcamButton" disabled>載入模型中...</button>
+    <span id="statusText">正在初始化 AI 模型，請稍候...</span>
+  </div>
+
+  <div class="canvas-container">
+    <video id="webcam" autoplay playsinline></video>
+    <canvas id="output_canvas"></canvas>
+  </div>
+
+  <div class="legend">
+    <div class="legend-item">
+      <span class="dot" style="background-color: #22c55e;"></span>
+      <span>信心值 &ge; 0.5（高信心度）</span>
+    </div>
+    <div class="legend-item">
+      <span class="dot" style="background-color: #9ca3af;"></span>
+      <span>信心值 &lt; 0.5（低信心度 - 灰色顯示）</span>
+    </div>
+  </div>
+
+  <script type="module">
+    import {
+      PoseLandmarker,
+      FilesetResolver
+    } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+
+    // --- OpenRouter API Key 欄位邏輯 ---
+    const apiKeyInput = document.getElementById("apiKeyInput");
+    const toggleKeyBtn = document.getElementById("toggleKeyBtn");
+    const saveKeyBtn = document.getElementById("saveKeyBtn");
+    const apiKeyStatus = document.getElementById("apiKeyStatus");
+    const STORAGE_KEY = "openrouter_api_key";
+
+    // 載入先前儲存的 API Key
+    const savedKey = localStorage.getItem(STORAGE_KEY);
+    if (savedKey) {
+      apiKeyInput.value = savedKey;
+      apiKeyStatus.innerText = "已載入上次儲存的金鑰。";
+      apiKeyStatus.style.color = "#4ade80";
+    }
+
+    // 切換顯示 / 隱藏
+    toggleKeyBtn.addEventListener("click", () => {
+      if (apiKeyInput.type === "password") {
+        apiKeyInput.type = "text";
+        toggleKeyBtn.innerText = "隱藏";
+      } else {
+        apiKeyInput.type = "password";
+        toggleKeyBtn.innerText = "顯示";
+      }
+    });
+
+    // 儲存 API Key（自動去除 export OPENROUTER_API_KEY= 等多餘前綴與引號）
+    saveKeyBtn.addEventListener("click", () => {
+      let rawKey = apiKeyInput.value.trim();
+      rawKey = rawKey.replace(/^export\s+OPENROUTER_API_KEY=/i, "").replace(/^["']|["']$/g, "").trim();
+
+      if (!rawKey) {
+        localStorage.removeItem(STORAGE_KEY);
+        apiKeyInput.value = "";
+        apiKeyStatus.innerText = "已清除儲存的金鑰。";
+        apiKeyStatus.style.color = "#fbbf24";
+        return;
+      }
+
+      apiKeyInput.value = rawKey;
+      localStorage.setItem(STORAGE_KEY, rawKey);
+      apiKeyStatus.innerText = "金鑰已儲存至本機瀏覽器（僅供此網頁使用）。";
+      apiKeyStatus.style.color = "#4ade80";
+    });
+
+    // --- MediaPipe 骨架偵測邏輯 ---
+    const video = document.getElementById("webcam");
+    const canvasElement = document.getElementById("output_canvas");
+    const canvasCtx = canvasElement.getContext("2d");
+    const webcamButton = document.getElementById("webcamButton");
+    const statusText = document.getElementById("statusText");
+
+    let poseLandmarker = undefined;
+    let webcamRunning = false;
+    let lastVideoTime = -1;
+
+    const COCO_KEYPOINTS = [
+      { id: 0,  name: "鼻子",   mpIdx: 0 },
+      { id: 1,  name: "左眼",   mpIdx: 2 },
+      { id: 2,  name: "右眼",   mpIdx: 5 },
+      { id: 3,  name: "左耳",   mpIdx: 7 },
+      { id: 4,  name: "右耳",   mpIdx: 8 },
+      { id: 5,  name: "左肩",   mpIdx: 11 },
+      { id: 6,  name: "右肩",   mpIdx: 12 },
+      { id: 7,  name: "左手肘", mpIdx: 13 },
+      { id: 8,  name: "右手肘", mpIdx: 14 },
+      { id: 9,  name: "左手腕", mpIdx: 15 },
+      { id: 10, name: "右手腕", mpIdx: 16 },
+      { id: 11, name: "左髖",   mpIdx: 23 },
+      { id: 12, name: "右髖",   mpIdx: 24 },
+      { id: 13, name: "左膝",   mpIdx: 25 },
+      { id: 14, name: "右膝",   mpIdx: 26 },
+      { id: 15, name: "左腳踝", mpIdx: 27 },
+      { id: 16, name: "右腳踝", mpIdx: 28 }
+    ];
+
+    const COCO_CONNECTIONS = [
+      [0, 1], [0, 2], [1, 3], [2, 4],
+      [5, 6],
+      [5, 7], [7, 9],
+      [6, 8], [8, 10],
+      [5, 11], [6, 12], [11, 12],
+      [11, 13], [13, 15],
+      [12, 14], [14, 16]
+    ];
+
+    async function createPoseLandmarker() {
+      try {
+        const vision = await FilesetResolver.forVisionTasks(
+          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+        );
+        poseLandmarker = await PoseLandmarker.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath: `https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task`,
+            delegate: "GPU"
+          },
+          runningMode: "VIDEO",
+          numPoses: 1
+        });
+
+        statusText.innerText = "模型載入完成！請點擊按鈕開啟相機。";
+        statusText.style.color = "#4ade80";
+        webcamButton.disabled = false;
+        webcamButton.innerText = "開啟相機偵測";
+      } catch (error) {
+        console.error(error);
+        statusText.innerText = "模型載入失敗，請檢查網路連線或瀏覽器相容性。";
+        statusText.style.color = "#ef4444";
+      }
+    }
+
+    createPoseLandmarker();
+
+    webcamButton.addEventListener("click", () => {
+      if (!poseLandmarker) return;
+
+      if (webcamRunning) {
+        webcamRunning = false;
+        webcamButton.innerText = "開啟相機偵測";
+        statusText.innerText = "相機已暫停";
+        const stream = video.srcObject;
+        if (stream) {
+          stream.getTracks().forEach(track => track.stop());
+        }
+      } else {
+        webcamRunning = true;
+        webcamButton.innerText = "關閉相機";
+        statusText.innerText = "正在啟動攝影機...";
+
+        navigator.mediaDevices.getUserMedia({
+          video: { width: 1280, height: 720, facingMode: "user" }
+        }).then((stream) => {
+          video.srcObject = stream;
+          video.addEventListener("loadeddata", predictWebcam);
+          statusText.innerText = "即時偵測運行中";
+        }).catch((err) => {
+          console.error(err);
+          webcamRunning = false;
+          webcamButton.innerText = "開啟相機偵測";
+          statusText.innerText = "無法存取攝影機，請確認已允許瀏覽器相機權限。";
+          statusText.style.color = "#ef4444";
+        });
+      }
+    });
+
+    async function predictWebcam() {
+      if (!webcamRunning) return;
+
+      if (canvasElement.width !== video.videoWidth || canvasElement.height !== video.videoHeight) {
+        canvasElement.width = video.videoWidth;
+        canvasElement.height = video.videoHeight;
+      }
+
+      const startTimeMs = performance.now();
+      if (lastVideoTime !== video.currentTime) {
+        lastVideoTime = video.currentTime;
+        const result = poseLandmarker.detectForVideo(video, startTimeMs);
+
+        canvasCtx.save();
+        canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+
+        canvasCtx.save();
+        canvasCtx.scale(-1, 1);
+        canvasCtx.drawImage(video, -canvasElement.width, 0, canvasElement.width, canvasElement.height);
+        canvasCtx.restore();
+
+        if (result.landmarks && result.landmarks.length > 0) {
+          const mpLandmarks = result.landmarks[0];
+
+          const cocoPoints = COCO_KEYPOINTS.map(kp => {
+            const lm = mpLandmarks[kp.mpIdx];
+            const confidence = lm.visibility !== undefined ? lm.visibility : 0;
+            return {
+              id: kp.id,
+              name: kp.name,
+              x: (1 - lm.x) * canvasElement.width,
+              y: lm.y * canvasElement.height,
+              confidence: confidence
+            };
+          });
+
+          COCO_CONNECTIONS.forEach(([startIdx, endIdx]) => {
+            const p1 = cocoPoints[startIdx];
+            const p2 = cocoPoints[endIdx];
+            const isLowConf = p1.confidence < 0.5 || p2.confidence < 0.5;
+            canvasCtx.beginPath();
+            canvasCtx.moveTo(p1.x, p1.y);
+            canvasCtx.lineTo(p2.x, p2.y);
+            canvasCtx.lineWidth = 3;
+            canvasCtx.strokeStyle = isLowConf ? "rgba(156, 163, 175, 0.5)" : "#38bdf8";
+            canvasCtx.stroke();
+          });
+
+          cocoPoints.forEach(pt => {
+            const isLowConf = pt.confidence < 0.5;
+            const pointColor = isLowConf ? "#9ca3af" : "#22c55e";
+            const textColor = isLowConf ? "#d1d5db" : "#ffffff";
+
+            canvasCtx.beginPath();
+            canvasCtx.arc(pt.x, pt.y, 6, 0, 2 * Math.PI);
+            canvasCtx.fillStyle = pointColor;
+            canvasCtx.fill();
+            canvasCtx.lineWidth = 2;
+            canvasCtx.strokeStyle = "#000000";
+            canvasCtx.stroke();
+
+            const label = `${pt.id}:${pt.name} (${pt.confidence.toFixed(2)})`;
+            canvasCtx.font = "bold 13px 'Microsoft JhengHei', sans-serif";
+
+            const textMetrics = canvasCtx.measureText(label);
+            const textX = pt.x + 10;
+            const textY = pt.y + 4;
+            canvasCtx.fillStyle = "rgba(0, 0, 0, 0.65)";
+            canvasCtx.fillRect(textX - 3, textY - 13, textMetrics.width + 6, 17);
+
+            canvasCtx.fillStyle = textColor;
+            canvasCtx.fillText(label, textX, textY);
+          });
+        }
+        canvasCtx.restore();
+      }
+
+      window.requestAnimationFrame(predictWebcam);
+    }
+  </script>
+</body>
+</html>
